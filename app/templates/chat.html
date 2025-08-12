@@ -1,0 +1,1032 @@
+{% extends "base.html" %}
+
+{% block title %}Chat with {{ document.original_filename }} - PDF RAG Chat App{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-12">
+        <div class="card mb-3">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0">
+                    <i class="fas fa-comments me-2"></i>Chat with: {{ document.original_filename }}
+                </h5>
+                <div class="d-flex align-items-center">
+                    {% if tts_available %}
+                    <!-- TTS Settings Button -->
+                    <button type="button" class="btn btn-outline-info btn-sm me-2" data-bs-toggle="modal" data-bs-target="#ttsSettingsModal">
+                        <i class="fas fa-cog me-1"></i>TTS Settings
+                    </button>
+                    {% endif %}
+                    <a href="{{ url_for('dashboard') }}" class="btn btn-outline-primary btn-sm">
+                        <i class="fas fa-arrow-left me-1"></i>Back to Dashboard
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-body">
+                <div id="chatContainer" class="chat-container mb-3">
+                    {% if not messages %}
+                        <div class="text-center text-muted py-5">
+                            <i class="fas fa-robot fa-3x mb-3"></i>
+                            <h5>Welcome to PDF Chat!</h5>
+                            <p>Ask me any question about your document and I'll help you find the answers.</p>
+                            <p class="small">
+                                <i class="fas fa-microphone me-1"></i>You can use voice input!
+                                {% if tts_available %}
+                                <br><i class="fas fa-volume-up me-1"></i>Click the speaker icon to hear responses!
+                                {% endif %}
+                            </p>
+                        </div>
+                    {% endif %}
+
+                    {% for message in messages %}
+                        <div class="message {{ 'user-message' if message.message_type == 'user' else 'assistant-message' }}">
+                            <div class="d-flex align-items-start">
+                                <div class="me-2">
+                                    {% if message.message_type == 'user' %}
+                                        <i class="fas fa-user-circle fa-lg text-primary"></i>
+                                    {% else %}
+                                        <i class="fas fa-robot fa-lg text-success"></i>
+                                    {% endif %}
+                                </div>
+                                <div class="flex-grow-1">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <div class="fw-bold">
+                                            {{ 'You' if message.message_type == 'user' else 'AI Assistant' }}
+                                        </div>
+                                        {% if message.message_type == 'assistant' and tts_available %}
+                                        <button class="btn btn-sm btn-outline-secondary speak-btn" 
+                                                data-text="{{ message.content | e }}" 
+                                                title="Listen to response">
+                                            <i class="fas fa-volume-up"></i>
+                                        </button>
+                                        {% endif %}
+                                    </div>
+                                   <div class="message-content">
+                                        {{ message.content | boldify | replace('\n', '<br>') | safe }}
+                                    </div>
+                                    <div class="timestamp">
+                                        {{ message.timestamp.strftime('%Y-%m-%d %H:%M:%S') }}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+
+                <!-- Auto-speak toggle -->
+                {% if tts_available %}
+                <div class="auto-speak-toggle mb-3">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="autoSpeakCheckbox">
+                        <label class="form-check-label" for="autoSpeakCheckbox">
+                            <i class="fas fa-volume-up me-1"></i>Auto-speak responses
+                        </label>
+                    </div>
+                </div>
+                {% endif %}
+
+                <!-- Chat Input Form with Voice Support -->
+                <form id="chatForm" class="d-flex align-items-end">
+                    <div class="flex-grow-1 me-2">
+                        <input type="text" id="questionInput" class="form-control"
+                               placeholder="Ask a question about the document or use voice input..."
+                               required autocomplete="off">
+                    </div>
+                    
+                    <!-- Voice Input Button -->
+                    <button type="button" id="voiceButton" class="btn btn-outline-secondary me-2" title="Voice Input">
+                        <i class="fas fa-microphone" id="voiceIcon"></i>
+                    </button>
+                    
+                    <!-- Send Button -->
+                    <button type="submit" class="btn btn-primary" id="sendButton">
+                        <i class="fas fa-paper-plane"></i>
+                    </button>
+                </form>
+
+                <!-- Voice Recording Status -->
+                <div id="voiceStatus" class="mt-2" style="display: none;">
+                    <div class="alert alert-info d-flex align-items-center">
+                        <div class="spinner-border spinner-border-sm me-2" role="status">
+                            <span class="visually-hidden">Loading...</span>
+                        </div>
+                        <span id="voiceStatusText">Listening...</span>
+                    </div>
+                </div>
+
+                <!-- Audio Upload Input (hidden) -->
+                <input type="file" id="audioFileInput" accept="audio/*" style="display: none;">
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Quick Actions Card -->
+<div class="row mt-3">
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h6 class="mb-0"><i class="fas fa-magic me-2"></i>Quick Actions</h6>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-4 mb-2">
+                        <button class="btn btn-outline-info w-100" onclick="askPredefined('What is this document about?')">
+                            <i class="fas fa-info-circle me-1"></i>What is this about?
+                        </button>
+                    </div>
+                    <div class="col-md-4 mb-2">
+                        <button class="btn btn-outline-success w-100" onclick="askPredefined('What are the main points in this document?')">
+                            <i class="fas fa-list me-1"></i>Main Points
+                        </button>
+                    </div>
+                    <div class="col-md-4 mb-2">
+                        <button class="btn btn-outline-warning w-100" onclick="askPredefined('Can you explain the key concepts?')">
+                            <i class="fas fa-lightbulb me-1"></i>Key Concepts
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- TTS Settings Modal -->
+{% if tts_available %}
+<div class="modal fade" id="ttsSettingsModal" tabindex="-1" aria-labelledby="ttsSettingsModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="ttsSettingsModalLabel">
+                    <i class="fas fa-volume-up me-2"></i>Text-to-Speech Settings
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="ttsSettingsForm">
+                    <div class="mb-3">
+                        <label for="voiceSelect" class="form-label">Voice</label>
+                        <select class="form-select" id="voiceSelect">
+                            <option value="">Loading voices...</option>
+                        </select>
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="rateRange" class="form-label">Speech Rate: <span id="rateValue">150</span> WPM</label>
+                        <input type="range" class="form-range" id="rateRange" min="50" max="300" value="150">
+                    </div>
+                    
+                    <div class="mb-3">
+                        <label for="volumeRange" class="form-label">Volume: <span id="volumeValue">90</span>%</label>
+                        <input type="range" class="form-range" id="volumeRange" min="0" max="100" value="90">
+                    </div>
+                    
+                    <div class="mb-3">
+                        <button type="button" class="btn btn-outline-primary" id="testTtsBtn">
+                            <i class="fas fa-play me-1"></i>Test Voice
+                        </button>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="saveTtsSettings">Save Settings</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+const sessionId = JSON.parse('{{ session_id | default(0) | tojson | safe }}');
+const documentId = JSON.parse('{{ document.id | tojson | safe }}');
+// const ttsAvailable = { tts_available , tojson , safe };
+const ttsAvailable = JSON.parse('{{ tts_available|default(false)|tojson|safe }}');
+const chatContainer = document.getElementById('chatContainer');
+const chatForm = document.getElementById('chatForm');
+const questionInput = document.getElementById('questionInput');
+const sendButton = document.getElementById('sendButton');
+const voiceButton = document.getElementById('voiceButton');
+const voiceIcon = document.getElementById('voiceIcon');
+const voiceStatus = document.getElementById('voiceStatus');
+const voiceStatusText = document.getElementById('voiceStatusText');
+const audioFileInput = document.getElementById('audioFileInput');
+
+let mediaRecorder = null;
+let audioChunks = [];
+let isRecording = false;
+
+// TTS functionality
+class TextToSpeech {
+    constructor() {
+        this.isEnabled = ttsAvailable;
+        this.currentAudio = null;
+        this.settings = {
+            voice_id: null,
+            rate: 150,
+            volume: 0.9
+        };
+        
+        if (this.isEnabled) {
+            this.loadSettings();
+        }
+    }
+    
+    async loadSettings() {
+        try {
+            const response = await fetch('/tts_settings');
+            const data = await response.json();
+            
+            if (data.available) {
+                this.populateVoiceOptions(data.voices);
+                this.settings.rate = data.current_rate;
+                this.settings.volume = data.current_volume;
+                this.updateSettingsUI();
+            }
+        } catch (error) {
+            console.error('Error loading TTS settings:', error);
+        }
+    }
+    
+    populateVoiceOptions(voices) {
+        const voiceSelect = document.getElementById('voiceSelect');
+        if (!voiceSelect) return;
+        
+        voiceSelect.innerHTML = '';
+        voices.forEach(voice => {
+            const option = document.createElement('option');
+            option.value = voice.id;
+            option.textContent = `${voice.name} (${voice.gender})`;
+            voiceSelect.appendChild(option);
+        });
+    }
+    
+    updateSettingsUI() {
+        const rateRange = document.getElementById('rateRange');
+        const volumeRange = document.getElementById('volumeRange');
+        const rateValue = document.getElementById('rateValue');
+        const volumeValue = document.getElementById('volumeValue');
+        
+        if (rateRange) {
+            rateRange.value = this.settings.rate;
+            if (rateValue) {
+                rateValue.textContent = this.settings.rate;
+            }
+        }
+        
+        if (volumeRange) {
+            volumeRange.value = Math.round(this.settings.volume * 100);
+            if (volumeValue) {
+                volumeValue.textContent = Math.round(this.settings.volume * 100);
+            }
+        }
+    }
+    
+    async saveSettings() {
+        try {
+            const response = await fetch('/tts_settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(this.settings)
+            });
+            
+            return response.ok;
+        } catch (error) {
+            console.error('Error saving TTS settings:', error);
+            return false;
+        }
+    }
+    
+    async speakText(text) {
+        if (!this.isEnabled) return;
+        
+        try {
+            // Stop any currently playing audio
+            this.stopSpeaking();
+            
+            const response = await fetch('/generate_audio', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text: text })
+            });
+            
+            if (response.ok) {
+                const audioBlob = await response.blob();
+                const audioUrl = URL.createObjectURL(audioBlob);
+                
+                this.currentAudio = new Audio(audioUrl);
+                this.currentAudio.play();
+                
+                // Clean up URL when audio ends
+                this.currentAudio.addEventListener('ended', () => {
+                    URL.revokeObjectURL(audioUrl);
+                    this.currentAudio = null;
+                });
+                
+                return true;
+            } else {
+                console.error('Failed to generate audio');
+                return false;
+            }
+        } catch (error) {
+            console.error('Error speaking text:', error);
+            return false;
+        }
+    }
+    
+    stopSpeaking() {
+        if (this.currentAudio) {
+            this.currentAudio.pause();
+            this.currentAudio.currentTime = 0;
+            this.currentAudio = null;
+        }
+    }
+    
+    isSpeaking() {
+        return this.currentAudio && !this.currentAudio.paused;
+    }
+}
+
+const tts = new TextToSpeech();
+
+// Speech Recognition (Whisper Integration)
+class SpeechToText {
+    constructor() {
+        this.isSupported = navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+    }
+
+    async startRecording() {
+        if (!this.isSupported) {
+            alert('Speech recognition is not supported in this browser.');
+            return false;
+        }
+
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ 
+                audio: {
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    sampleRate: 44100
+                } 
+            });
+            
+            mediaRecorder = new MediaRecorder(stream, {
+                mimeType: 'audio/webm'
+            });
+            
+            audioChunks = [];
+            
+            mediaRecorder.ondataavailable = (event) => {
+                if (event.data.size > 0) {
+                    audioChunks.push(event.data);
+                }
+            };
+            
+            mediaRecorder.onstop = () => {
+                this.processRecording();
+                stream.getTracks().forEach(track => track.stop());
+            };
+            
+            mediaRecorder.start();
+            isRecording = true;
+            
+            // Update UI
+            voiceIcon.className = 'fas fa-stop';
+            voiceButton.classList.remove('btn-outline-secondary');
+            voiceButton.classList.add('btn-danger');
+            voiceButton.title = 'Stop Recording';
+            this.showStatus('Recording... Click to stop');
+            
+            return true;
+            
+        } catch (error) {
+            console.error('Error starting recording:', error);
+            alert('Could not access microphone. Please check permissions.');
+            return false;
+        }
+    }
+
+    stopRecording() {
+        if (mediaRecorder && isRecording) {
+            mediaRecorder.stop();
+            isRecording = false;
+            
+            // Update UI
+            voiceIcon.className = 'fas fa-microphone';
+            voiceButton.classList.remove('btn-danger');
+            voiceButton.classList.add('btn-outline-secondary');
+            voiceButton.title = 'Voice Input';
+            this.showStatus('Processing audio...');
+        }
+    }
+
+    async processRecording() {
+        try {
+            const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+            
+            // Create form data for upload
+            const formData = new FormData();
+            formData.append('audio', audioBlob, 'recording.webm');
+            
+            // Send to server for transcription
+            const response = await fetch('/transcribe_audio', {
+                method: 'POST',
+                body: formData
+            });
+            
+            const result = await response.json();
+            
+            if (result.success && result.text) {
+                // Insert transcribed text into input field
+                questionInput.value = result.text;
+                questionInput.focus();
+                this.hideStatus();
+            } else {
+                throw new Error(result.error || 'Transcription failed');
+            }
+            
+        } catch (error) {
+            console.error('Error processing audio:', error);
+            this.showStatus('Error: ' + error.message, 'danger');
+            setTimeout(() => this.hideStatus(), 3000);
+        }
+    }
+
+    showStatus(message, type = 'info') {
+        voiceStatusText.textContent = message;
+        voiceStatus.style.display = 'block';
+        
+        const alertDiv = voiceStatus.querySelector('.alert');
+        alertDiv.className = `alert alert-${type} d-flex align-items-center`;
+    }
+
+    hideStatus() {
+        voiceStatus.style.display = 'none';
+    }
+}
+
+const speechToText = new SpeechToText();
+
+// Voice button click handler
+voiceButton.addEventListener('click', async () => {
+    if (isRecording) {
+        speechToText.stopRecording();
+    } else {
+        await speechToText.startRecording();
+    }
+});
+
+// TTS Settings Modal handlers
+if (ttsAvailable) {
+    // Get DOM elements once
+    const rateRange = document.getElementById('rateRange');
+    const volumeRange = document.getElementById('volumeRange');
+    const voiceSelect = document.getElementById('voiceSelect');
+    const testTtsBtn = document.getElementById('testTtsBtn');
+    const saveTtsSettings = document.getElementById('saveTtsSettings');
+    const rateValue = document.getElementById('rateValue');
+    const volumeValue = document.getElementById('volumeValue');
+
+    // Update settings values in real-time
+    if (rateRange && rateValue) {
+        rateRange.addEventListener('input', (e) => {
+            const value = e.target.value;
+            rateValue.textContent = value;
+            tts.settings.rate = parseInt(value);
+        });
+    }
+    
+    if (volumeRange && volumeValue) {
+        volumeRange.addEventListener('input', (e) => {
+            const value = e.target.value;
+            volumeValue.textContent = value;
+            tts.settings.volume = parseFloat(value) / 100;
+        });
+    }
+    
+    if (voiceSelect) {
+        voiceSelect.addEventListener('change', (e) => {
+            tts.settings.voice_id = e.target.value;
+        });
+    }
+    
+    // Test TTS button
+    if (testTtsBtn) {
+        testTtsBtn.addEventListener('click', () => {
+            const testText = "Hello! This is a test of the text-to-speech functionality.";
+            tts.speakText(testText);
+        });
+    }
+    
+    // Save settings button
+    if (saveTtsSettings) {
+        saveTtsSettings.addEventListener('click', async () => {
+            const success = await tts.saveSettings();
+            if (success) {
+                // Close modal
+                const modalElement = document.getElementById('ttsSettingsModal');
+                if (modalElement && typeof bootstrap !== 'undefined') {
+                    const modal = bootstrap.Modal.getInstance(modalElement);
+                    if (modal) {
+                        modal.hide();
+                    }
+                }
+                
+                // Show success message
+                const alert = document.createElement('div');
+                alert.className = 'alert alert-success alert-dismissible fade show mt-2';
+                alert.innerHTML = `
+                    TTS settings saved successfully!
+                    <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                `;
+                const container = document.querySelector('.container');
+                if (container) {
+                    container.prepend(alert);
+                }
+                
+                // Auto-dismiss after 3 seconds
+                setTimeout(() => {
+                    if (alert.parentNode) {
+                        alert.remove();
+                    }
+                }, 3000);
+            } else {
+                alert('Failed to save TTS settings');
+            }
+        });
+    }
+}
+
+// Also support file upload for audio
+audioFileInput.addEventListener('change', async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    speechToText.showStatus('Processing uploaded audio...');
+
+    try {
+        const formData = new FormData();
+        formData.append('audio', file);
+
+        const response = await fetch('/transcribe_audio', {
+            method: 'POST',
+            body: formData
+        });
+
+        const result = await response.json();
+
+        if (result.success && result.text) {
+            questionInput.value = result.text;
+            questionInput.focus();
+            speechToText.hideStatus();
+        } else {
+            throw new Error(result.error || 'Transcription failed');
+        }
+
+    } catch (error) {
+        console.error('Error processing uploaded audio:', error);
+        speechToText.showStatus('Error: ' + error.message, 'danger');
+        setTimeout(() => speechToText.hideStatus(), 3000);
+    }
+
+    // Clear the file input
+    event.target.value = '';
+});
+
+// Existing chat functionality
+function scrollToBottom() {
+    chatContainer.scrollTop = chatContainer.scrollHeight;
+}
+
+function addMessage(type, content, timestamp, isStreaming = false) {
+    const messageDiv = document.createElement('div');
+    messageDiv.className = `message ${type === 'user' ? 'user-message' : 'assistant-message'}`;
+    messageDiv.setAttribute('data-role', type);
+    
+    const iconClass = type === 'user' ? 'fas fa-user-circle fa-lg text-primary' : 'fas fa-robot fa-lg text-success';
+    const senderName = type === 'user' ? 'You' : 'AI Assistant';
+    
+    // Add TTS button for assistant messages
+    const ttsButton = type === 'assistant' && ttsAvailable ? 
+        `<button class="btn btn-sm btn-outline-secondary speak-btn" 
+                 data-text="${content.replace(/"/g, '&quot;')}" 
+                 title="Listen to response">
+            <i class="fas fa-volume-up"></i>
+         </button>` : '';
+    
+    messageDiv.innerHTML = `
+        <div class="d-flex align-items-start">
+            <div class="me-2">
+                <i class="${iconClass}"></i>
+            </div>
+            <div class="flex-grow-1">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <div class="fw-bold">${senderName}</div>
+                    ${ttsButton}
+                </div>
+                <div class="message-content">${content}</div>
+                <div class="timestamp">${timestamp}</div>
+            </div>
+        </div>
+    `;
+    
+    chatContainer.appendChild(messageDiv);
+    
+    // Add event listener to TTS button if it exists
+    if (type === 'assistant' && ttsAvailable) {
+        const speakBtn = messageDiv.querySelector('.speak-btn');
+        if (speakBtn) {
+            speakBtn.addEventListener('click', () => {
+                const text = speakBtn.getAttribute('data-text');
+                handleSpeakText(text, speakBtn);
+            });
+        }
+    }
+    
+    scrollToBottom();
+    return messageDiv;
+}
+
+function updateLastMessage(content) {
+    const messages = chatContainer.querySelectorAll('.message[data-role="assistant"]');
+    const lastMessage = messages[messages.length - 1];
+    if (lastMessage) {
+        const contentDiv = lastMessage.querySelector('.message-content');
+        const speakBtn = lastMessage.querySelector('.speak-btn');
+        
+        if (contentDiv) {
+            // Convert **text** to bold and preserve line breaks
+            const formattedContent = content
+                .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                .replace(/\n/g, '<br>');
+            contentDiv.innerHTML = formattedContent;
+            
+            // Update TTS button data attribute
+            if (speakBtn) {
+                speakBtn.setAttribute('data-text', content);
+            }
+        }
+    }
+    scrollToBottom();
+}
+
+// Handle TTS button clicks
+function handleSpeakText(text, button) {
+    if (!ttsAvailable) return;
+    
+    const icon = button.querySelector('i');
+    
+    if (tts.isSpeaking()) {
+        // Stop current speech
+        tts.stopSpeaking();
+        icon.className = 'fas fa-volume-up';
+        button.title = 'Listen to response';
+    } else {
+        // Start speaking
+        icon.className = 'fas fa-stop';
+        button.title = 'Stop speaking';
+        
+        tts.speakText(text).then(() => {
+            // Reset button when speech ends
+            setTimeout(() => {
+                icon.className = 'fas fa-volume-up';
+                button.title = 'Listen to response';
+            }, 1000);
+        });
+    }
+}
+
+// Add click handlers to existing speak buttons
+if (ttsAvailable) {
+    document.addEventListener('click', (e) => {
+        if (e.target.closest('.speak-btn')) {
+            const button = e.target.closest('.speak-btn');
+            const text = button.getAttribute('data-text');
+            handleSpeakText(text, button);
+        }
+    });
+}
+
+function showLoading() {
+    const loadingDiv = document.createElement('div');
+    loadingDiv.id = 'loadingMessage';
+    loadingDiv.className = 'message assistant-message';
+    loadingDiv.innerHTML = `
+        <div class="d-flex align-items-start">
+            <div class="me-2">
+                <i class="fas fa-robot fa-lg text-success"></i>
+            </div>
+            <div class="flex-grow-1">
+                <div class="fw-bold mb-1">AI Assistant</div>
+                <div class="message-content">
+                    <div class="spinner-border spinner-border-sm me-2" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    Thinking...
+                </div>
+            </div>
+        </div>
+    `;
+    chatContainer.appendChild(loadingDiv);
+    scrollToBottom();
+}
+
+function removeLoading() {
+    const loadingMessage = document.getElementById('loadingMessage');
+    if (loadingMessage) {
+        loadingMessage.remove();
+    }
+}
+
+async function sendQuestionWithStreaming(question) {
+    if (!question.trim()) return;
+    
+    questionInput.disabled = true;
+    sendButton.disabled = true;
+    voiceButton.disabled = true;
+    
+    const now = new Date().toLocaleString();
+    addMessage('user', question, now);
+    showLoading();
+
+    try {
+        const response = await fetch('/ask_question', {
+            method: 'POST',
+            headers: { 
+                'Content-Type': 'application/json',
+                'Cache-Control': 'no-cache'
+            },
+            body: JSON.stringify({ 
+                question: question, 
+                session_id: sessionId 
+            })
+        });
+
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+
+        removeLoading();
+        
+        // Add initial empty assistant message
+        const assistantMessage = addMessage('assistant', '', now);
+        
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        let fullResponse = '';
+
+        while (true) {
+            const { done, value } = await reader.read();
+            
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+            
+            // Process complete lines
+            const lines = buffer.split('\n');
+            buffer = lines.pop() || ''; // Keep incomplete line in buffer
+
+            for (const line of lines) {
+                if (line.startsWith('data: ')) {
+                    const data = line.slice(6);
+                    
+                    if (data === '[DONE]') {
+                        // Stream is complete - auto-speak if enabled
+                        if (ttsAvailable && fullResponse.trim()) {
+                            // Add a small delay before speaking
+                            setTimeout(() => {
+                                const speakBtn = assistantMessage.querySelector('.speak-btn');
+                                const autoSpeakCheckbox = document.getElementById('autoSpeakCheckbox');
+                                if (speakBtn && autoSpeakCheckbox && autoSpeakCheckbox.checked) {
+                                    handleSpeakText(fullResponse, speakBtn);
+                                }
+                            }, 500);
+                        }
+                        break;
+                    }
+                    
+                    if (data.trim()) {
+                        fullResponse += data;
+                        updateLastMessage(fullResponse);
+                    }
+                }
+            }
+        }
+
+    } catch (error) {
+        removeLoading();
+        console.error('Streaming error:', error);
+        addMessage('assistant', `Error: ${error.message}`, now);
+    } finally {
+        questionInput.disabled = false;
+        sendButton.disabled = false;
+        voiceButton.disabled = false;
+        questionInput.focus();
+    }
+}
+
+// Fallback to non-streaming if streaming fails
+async function sendQuestionFallback(question) {
+    if (!question.trim()) return;
+    
+    questionInput.disabled = true;
+    sendButton.disabled = true;
+    voiceButton.disabled = true;
+    
+    const now = new Date().toLocaleString();
+    addMessage('user', question, now);
+    showLoading();
+
+    try {
+        const response = await fetch('/ask_question_sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ question: question, session_id: sessionId })
+        });
+
+        const data = await response.json();
+        removeLoading();
+
+        if (data.error) {
+            addMessage('assistant', `Error: ${data.error}`, now);
+        } else {
+            const formattedAnswer = data.answer
+                .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                .replace(/\n/g, '<br>');
+            const assistantMessage = addMessage('assistant', formattedAnswer, data.timestamp);
+            
+            // Auto-speak if enabled
+            const autoSpeakCheckbox = document.getElementById('autoSpeakCheckbox');
+            if (ttsAvailable && autoSpeakCheckbox && autoSpeakCheckbox.checked) {
+                setTimeout(() => {
+                    const speakBtn = assistantMessage.querySelector('.speak-btn');
+                    if (speakBtn) {
+                        handleSpeakText(data.answer, speakBtn);
+                    }
+                }, 500);
+            }
+        }
+
+    } catch (error) {
+        removeLoading();
+        addMessage('assistant', `Error: ${error.message}`, now);
+    } finally {
+        questionInput.disabled = false;
+        sendButton.disabled = false;
+        voiceButton.disabled = false;
+        questionInput.focus();
+    }
+}
+
+// Main send question function - tries streaming first, falls back to sync
+async function sendQuestion(question) {
+    try {
+        await sendQuestionWithStreaming(question);
+    } catch (error) {
+        console.log('Streaming failed, falling back to sync method');
+        await sendQuestionFallback(question);
+    }
+}
+
+chatForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const question = questionInput.value.trim();
+    if (question) {
+        questionInput.value = '';
+        await sendQuestion(question);
+    }
+});
+
+// Handle Quick Action Buttons
+function askPredefined(question) {
+    const now = new Date().toLocaleString();
+    
+    if (question === 'What is this document about?') {
+        showLoading();
+        fetch(`/generate_summary/${documentId}`)
+            .then(res => res.json())
+            .then(data => {
+                removeLoading();
+                addMessage('user', question, now);
+                const formattedSummary = data.summary
+                    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                    .replace(/\n/g, '<br>');
+                const assistantMessage = addMessage('assistant', formattedSummary, now);
+                
+                // Auto-speak if enabled
+                const autoSpeakCheckbox = document.getElementById('autoSpeakCheckbox');
+                if (ttsAvailable && autoSpeakCheckbox && autoSpeakCheckbox.checked) {
+                    setTimeout(() => {
+                        const speakBtn = assistantMessage.querySelector('.speak-btn');
+                        if (speakBtn) {
+                            handleSpeakText(data.summary, speakBtn);
+                        }
+                    }, 500);
+                }
+            })
+            .catch(err => {
+                removeLoading();
+                addMessage('assistant', `Error: ${err.message}`, now);
+            });
+
+    } else if (
+        question === 'What are the main points in this document?' ||
+        question === 'Can you explain the key concepts?'
+    ) {
+        showLoading();
+        fetch(`/generate_flashcards/${documentId}`)
+            .then(res => res.json())
+            .then(data => {
+                removeLoading();
+                addMessage('user', question, now);
+                const formattedFlashcards = data.flashcards
+                    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+                    .replace(/\n/g, '<br>');
+                const assistantMessage = addMessage('assistant', formattedFlashcards, now);
+                
+                // Auto-speak if enabled
+                const autoSpeakCheckbox = document.getElementById('autoSpeakCheckbox');
+                if (ttsAvailable && autoSpeakCheckbox && autoSpeakCheckbox.checked) {
+                    setTimeout(() => {
+                        const speakBtn = assistantMessage.querySelector('.speak-btn');
+                        if (speakBtn) {
+                            handleSpeakText(data.flashcards, speakBtn);
+                        }
+                    }, 500);
+                }
+            })
+            .catch(err => {
+                removeLoading();
+                addMessage('assistant', `Error: ${err.message}`, now);
+            });
+
+    } else {
+        // Use regular streaming for other predefined questions
+        sendQuestion(question);
+    }
+
+    questionInput.value = '';
+}
+
+// Event listeners
+window.addEventListener('load', () => {
+    questionInput.focus();
+    scrollToBottom();
+});
+
+questionInput.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        chatForm.dispatchEvent(new Event('submit'));
+    }
+});
+
+// Handle connection issues gracefully
+window.addEventListener('beforeunload', () => {
+    // Clean up any ongoing streams
+    if (window.currentStream) {
+        window.currentStream.cancel();
+    }
+    
+    // Stop any ongoing recording
+    if (isRecording && mediaRecorder) {
+        mediaRecorder.stop();
+    }
+    
+    // Stop any ongoing TTS
+    if (ttsAvailable) {
+        tts.stopSpeaking();
+    }
+});
+
+// Add keyboard shortcuts
+document.addEventListener('keydown', (e) => {
+    // Ctrl/Cmd + M for voice input
+    if ((e.ctrlKey || e.metaKey) && e.key === 'm') {
+        e.preventDefault();
+        voiceButton.click();
+    }
+    
+    // Ctrl/Cmd + S to stop TTS
+    if ((e.ctrlKey || e.metaKey) && e.key === 's' && ttsAvailable) {
+        e.preventDefault();
+        tts.stopSpeaking();
+        // Reset all speak button icons
+        document.querySelectorAll('.speak-btn i').forEach(icon => {
+            icon.className = 'fas fa-volume-up';
+        });
+    }
+});
+</script>
+{% endblock %}

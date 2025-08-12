@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}PDF RAG Chat App{% endblock %}</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.1.3/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        .card {
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            border: none;
+            backdrop-filter: blur(10px);
+            background: rgba(255,255,255,0.95);
+        }
+        .navbar {
+            background: rgba(255,255,255,0.1) !important;
+            backdrop-filter: blur(10px);
+        }
+        .btn-primary {
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            border: none;
+        }
+        .btn-primary:hover {
+            background: linear-gradient(45deg, #764ba2, #667eea);
+            transform: translateY(-2px);
+            transition: all 0.3s ease;
+        }
+        .chat-container {
+            height: 500px;
+            overflow-y: auto;
+            border: 1px solid #dee2e6;
+            border-radius: 0.5rem;
+            padding: 1rem;
+            background: #f8f9fa;
+        }
+        .message {
+            margin-bottom: 1rem;
+            padding: 0.75rem;
+            border-radius: 0.5rem;
+        }
+        .user-message {
+            background: #e3f2fd;
+            margin-left: 2rem;
+        }
+        .assistant-message {
+            background: #f3e5f5;
+            margin-right: 2rem;
+        }
+        .timestamp {
+            font-size: 0.75rem;
+            color: #6c757d;
+            margin-top: 0.25rem;
+        }
+        
+        /* Voice button styles */
+        #voiceButton {
+            transition: all 0.3s ease;
+            position: relative;
+        }
+        
+        #voiceButton:hover {
+            transform: translateY(-1px);
+        }
+        
+        #voiceButton.btn-danger {
+            animation: pulse 2s infinite;
+        }
+        
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(220, 53, 69, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0); }
+        }
+        
+        /* Voice status styles */
+        #voiceStatus .alert, #ttsStatus .alert {
+            margin-bottom: 0;
+            border-radius: 10px;
+        }
+        
+        /* TTS speak button styles */
+        .speak-btn {
+            transition: all 0.3s ease;
+            opacity: 0.7;
+        }
+        
+        .speak-btn:hover {
+            opacity: 1;
+            transform: scale(1.1);
+        }
+        
+        .speak-btn.btn-danger {
+            animation: tts-pulse 1.5s infinite;
+        }
+        
+        @keyframes tts-pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        
+        /* Message content with TTS integration */
+        .message .d-flex:first-child {
+            position: relative;
+        }
+        
+        .message:hover .speak-btn {
+            opacity: 1;
+        }
+        
+        /* TTS settings modal styles */
+        .modal-content {
+            backdrop-filter: blur(10px);
+            background: rgba(255,255,255,0.95);
+        }
+        
+        /* Status indicators */
+        .alert.alert-success {
+            background: linear-gradient(45deg, #d4edda, #c3e6cb);
+            border: none;
+        }
+        
+        .alert.alert-danger {
+            background: linear-gradient(45deg, #f8d7da, #f5c6cb);
+            border: none;
+        }
+        
+        .alert.alert-info {
+            background: linear-gradient(45deg, #d1ecf1, #bee5eb);
+            border: none;
+        }
+        
+        /* Responsive voice and TTS buttons */
+        @media (max-width: 576px) {
+            #voiceButton, .speak-btn {
+                min-width: 40px;
+            }
+            
+            #voiceButton i, .speak-btn i {
+                font-size: 0.9rem;
+            }
+            
+            .message {
+                margin-left: 1rem;
+                margin-right: 1rem;
+            }
+        }
+        
+        /* Enhanced button animations */
+        .btn {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        .btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+        
+        .btn:active {
+            transform: translateY(0);
+        }
+        
+        /* Loading spinner enhancement */
+        .spinner-border {
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        /* Smooth transitions for status displays */
+        #voiceStatus, #ttsStatus {
+            transition: all 0.3s ease-in-out;
+        }
+        
+        /* Enhanced modal backdrop */
+        .modal-backdrop {
+            backdrop-filter: blur(5px);
+        }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark">
+        <div class="container">
+            <a class="navbar-brand" href="{{ url_for('dashboard') }}">
+                <i class="fas fa-file-pdf me-2"></i>PDF RAG Chat
+            </a>
+            {% if current_user.is_authenticated %}
+            <div class="navbar-nav ms-auto">
+                <span class="navbar-text me-3">Hello, {{ current_user.username }}!</span>
+                <a class="btn btn-outline-light btn-sm" href="{{ url_for('logout') }}">
+                    <i class="fas fa-sign-out-alt"></i> Logout
+                </a>
+            </div>
+            {% endif %}
+        </div>
+    </nav>
+
+    <div class="container mt-4">
+        {% with messages = get_flashed_messages() %}
+            {% if messages %}
+                {% for message in messages %}
+                    <div class="alert alert-info alert-dismissible fade show" role="alert">
+                        {{ message }}
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        {% block content %}{% endblock %}
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap/5.1.3/js/bootstrap.bundle.min.js"></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>
